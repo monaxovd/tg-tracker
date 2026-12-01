@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Трекер привычек | Telegram Mini App</title>
+    <script src="https://telegram.org"></script>
+    <style>
+        :root {
+            --bg: #0f172a;
+            --card: #1e293b;
+            --text: #f8fafc;
+            --muted: #94a3b8;
+            --accent: #38bdf8;
+            --success: #10b981;
+            --danger: #ef4444;
+        }
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; -webkit-tap-highlight-color: transparent; }
+        body { background-color: var(--bg); color: var(--text); padding: 16px; padding-bottom: 90px; }
+        
+        .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+        .greeting h1 { font-size: 1.4rem; font-weight: 700; }
+        .greeting p { color: var(--muted); font-size: 0.85rem; }
+        .streak-badge { background: rgba(245, 158, 11, 0.15); color: #fbbf24; padding: 6px 12px; border-radius: 20px; font-weight: 700; font-size: 0.9rem; }
+
+        /* Прогресс-бар */
+        .progress-card { background: var(--card); padding: 18px; border-radius: 16px; margin-bottom: 20px; border: 1px solid #334155; }
+        .progress-top { display: flex; justify-content: space-between; margin-bottom: 10px; font-size: 0.9rem; font-weight: 600; }
+        .progress-bar-bg { background: #0f172a; height: 10px; border-radius: 10px; overflow: hidden; }
+        .progress-bar-fill { background: linear-gradient(90deg, #38bdf8, #10b981); height: 100%; width: 0%; transition: width 0.3s ease; }
+
+        /* Добавление новой привычки */
+        .add-box { display: flex; gap: 10px; margin-bottom: 20px; }
+        input { flex: 1; background: var(--card); border: 1px solid #334155; color: var(--text); padding: 14px; border-radius: 12px; font-size: 0.95rem; }
+        input:focus { outline: none; border-color: var(--accent); }
+        .add-btn { background: var(--accent); color: #0f172a; border: none; padding: 0 20px; border-radius: 12px; font-weight: 700; font-size: 1.4rem; cursor: pointer; }
+
+        /* Список задач */
+        .habit-list { display: flex; flex-direction: column; gap: 12px; }
+        .habit-item { background: var(--card); padding: 16px; border-radius: 14px; display: flex; align-items: center; justify-content: space-between; border: 1px solid #334155; transition: 0.2s; }
+        .habit-item.done { border-color: var(--success); background: rgba(16, 185, 129, 0.08); }
+        .habit-left { display: flex; align-items: center; gap: 14px; flex: 1; cursor: pointer; }
+        .checkbox { width: 26px; height: 26px; border-radius: 8px; border: 2px solid var(--muted); display: flex; align-items: center; justify-content: center; transition: 0.2s; flex-shrink: 0; }
+        .habit-item.done .checkbox { background: var(--success); border-color: var(--success); }
+        .checkbox::after { content: '✓'; color: #0f172a; font-weight: 900; font-size: 1rem; display: none; }
+        .habit-item.done .checkbox::after { display: block; }
+        .habit-title { font-size: 1rem; font-weight: 500; transition: 0.2s; }
+        .habit-item.done .habit-title { text-decoration: line-through; color: var(--muted); }
+        
+        .del-btn { background: none; border: none; color: var(--muted); font-size: 1.2rem; padding: 5px 10px; cursor: pointer; }
+        .del-btn:hover { color: var(--danger); }
+
+        /* Кнопка поделиться внизу */
+        .share-btn { position: fixed; bottom: 16px; left: 16px; right: 16px; background: linear-gradient(90deg, #38bdf8, #818cf8); color: #0f172a; border: none; padding: 16px; border-radius: 14px; font-weight: 700; font-size: 1rem; cursor: pointer; box-shadow: 0 4px 20px rgba(56, 189, 248, 0.3); }
+    </style>
+</head>
+<body>
+
+    <div class="header">
+        <div class="greeting">
+            <h1 id="userName">Привет! 👋</h1>
+            <p id="currentDate">Сегодня</p>
+        </div>
+        <div class="streak-badge" id="streakBadge">🔥 1 день</div>
+    </div>
+
+    <div class="progress-card">
+        <div class="progress-top">
+            <span>Прогресс за сегодня</span>
+            <span id="progressText">0%</span>
+        </div>
+        <div class="progress-bar-bg">
+            <div class="progress-bar-fill" id="progressFill"></div>
+        </div>
+    </div>
+
+    <div class="add-box">
+        <input type="text" id="habitInput" placeholder="Новая цель или привычка...">
+        <button class="add-btn" onclick="addHabit()">+</button>
+    </div>
+
+    <div class="habit-list" id="habitList"></div>
+
+    <button class="share-btn" onclick="shareProgress()">📤 Поделиться прогрессом в чате</button>
+
+    <script>
+        const tg = window.Telegram.WebApp;
+        tg.ready();
+        tg.expand(); // Разворачиваем приложение на весь экран Telegram
+
+        // Подставляем имя пользователя из профиля Telegram
+        if (tg.initDataUnsafe && tg.initDataUnsafe.user) {
+            document.getElementById('userName').textContent = `Привет, ${tg.initDataUnsafe.user.first_name}! 👋`;
+        }
+
+        // Отображаем текущую дату
+        const options = { weekday: 'long', day: 'numeric', month: 'long' };
+        document.getElementById('currentDate').textContent = new Date().toLocaleDateString('ru-RU', options);
+
+        // Стартовые привычки (если пользователь зашёл впервые)
+        let habits = JSON.parse(localStorage.getItem('tg_habits')) || [
+            { id: 1, text: 'Выпить стакан воды утром 💧', done: false },
+            { id: 2, text: 'Сделать зарядку / разминку 💪', done: false },
+            { id: 3, text: 'Почитать 20 минут 📚', done: false }
+        ];
+
+        function saveAndRender() {
+            localStorage.setItem('tg_habits', JSON.stringify(habits));
+            const list = document.getElementById('habitList');
+            list.innerHTML = '';
+
+            let doneCount = 0;
+            habits.forEach(habit => {
+                if (habit.done) doneCount++;
+                const item = document.createElement('div');
+                item.className = `habit-item ${habit.done ? 'done' : ''}`;
+                item.innerHTML = `
+                    <div class="habit-left" onclick="toggleHabit(${habit.id})">
+                        <div class="checkbox"></div>
+                        <span class="habit-title">${habit.text}</span>
+                    </div>
+                    <button class="del-btn" onclick="deleteHabit(${habit.id})">✕</button>
+                `;
+                list.appendChild(item);
+            });
+
+            // Обновляем шкалу прогресса
+            const percent = habits.length === 0 ? 0 : Math.round((doneCount / habits.length) * 100);
+            document.getElementById('progressText').textContent = `${doneCount} из ${habits.length} (${percent}%)`;
+            document.getElementById('progressFill').style.width = `${percent}%`;
+        }
+
+        function toggleHabit(id) {
+            habits = habits.map(h => {
+                if (h.id === id) {
+                    // Лёгкая вибрация телефона через API Telegram
+                    if (tg.HapticFeedback) {
+                        tg.HapticFeedback.impactOccurred(h.done ? 'light' : 'medium');
+                    }
+                    return { ...h, done: !h.done };
+                }
+                return h;
+            });
+            saveAndRender();
+        }
+
+        function addHabit() {
+            const input = document.getElementById('habitInput');
+            const text = input.value.trim();
+            if (!text) return;
+
+            habits.push({ id: Date.now(), text: text, done: false });
+            input.value = '';
+            if (tg.HapticFeedback) tg.HapticFeedback.notificationOccurred('success');
+            saveAndRender();
+        }
+
+        function deleteHabit(id) {
+            habits = habits.filter(h => h.id !== id);
+            if (tg.HapticFeedback) tg.HapticFeedback.impactOccurred('rigid');
+            saveAndRender();
+        }
+
+        // Отправка прогресса другу или в канал (вирусный рост)
+        function shareProgress() {
+            const doneCount = habits.filter(h => h.done).length;
+            const percent = habits.length === 0 ? 0 : Math.round((doneCount / habits.length) * 100);
+            const shareText = `🔥 Мой прогресс привычек на сегодня: ${doneCount} из ${habits.length} (${percent}%)!\nВеди свои цели прямо в Telegram:`;
+            // Замените ВАШ_БОТ_ЮЗЕРНЕЙМ на логин вашего бота после создания в @BotFather
+            const botUrl = `https://t.me{encodeURIComponent('https://t.me')}&text=${encodeURIComponent(shareText)}`;
+            tg.openTelegramLink(botUrl);
+        }
+
+        // Добавление по нажатию Enter
+        document.getElementById('habitInput').addEventListener('keypress', function (e) {
+            if (e.key === 'Enter') addHabit();
+        });
+
+        saveAndRender();
+    </script>
+</body>
+</html>
